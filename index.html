@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-anutpYy6VDfa8WA3sBjrSUlfrOVI+dXn53TdeOoU2rc='; style-src 'unsafe-inline'; img-src 'self' data: blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Read my journal</title>
+<meta name="theme-color" content="#9a5a1c"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="My journal">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.png">
+<style>
+:root{--bg:#faf7f2;--ink:#1f1b16;--muted:#6b6258;--line:#ddd3c6;--card:#fff;--accent:#9a5a1c;--bad:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#171512;--ink:#f1ece4;--muted:#b3a99c;--line:#3a342d;--card:#211e1a;--accent:#e0a160;--bad:#ff8a80}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;padding:20px 16px 48px}h1{font-size:1.35rem;margin:0 0 6px}h2{font-size:1.1rem;margin:28px 0 8px}
+p,li{color:var(--ink)}.small{font-size:.88rem;color:var(--muted)}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:10px 0}
+label{display:grid;gap:4px;margin:10px 0;font-weight:600}input[type=password],input[type=text]{font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);width:100%}
+button{font:inherit;font-weight:600;padding:10px 16px;border-radius:10px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}button.ghost{background:transparent;color:var(--accent)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.day h3{margin:0 0 6px;font-size:1rem}.mom{border-left:3px solid var(--line);padding-left:8px;margin:6px 0}.bad{color:var(--bad)}
+pre{white-space:pre-wrap;font:inherit;margin:0}.noscript{border:2px solid var(--bad);border-radius:12px;padding:12px}
+</style></head><body><main>
+<h1>Read my private journal</h1>
+<p class="small">Europe Adventure · recovery tool <span id="ver">1.0.0</span> (reads journal format 1 and older readable backups). It reads a planner backup on this device only: nothing is sent anywhere, and it works without Claude or the planner. <span id="off"></span></p>
+<div class="noscript" id="nojs"><b>Only a preview.</b> The app showing this page is only previewing it, so the form to open your journal can't appear. Open this file in a web browser instead; on any computer, any browser opens it. How the journal is stored is described in FORMAT.txt next to this page.</div>
+<div id="app" hidden>
+<div class="card">
+<label>1. Choose the backup ZIP<input type="file" id="zip" accept=".zip,application/zip"></label>
+<div class="small" id="zipinfo">No file chosen.</div>
+<label>2. Passphrase<input type="password" id="pass" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+<div class="small">or</div>
+<label>Recovery code (32 characters; dashes and spaces don't matter)<input type="text" id="code" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+<div class="row"><button id="open">Open my journal</button><button class="ghost" id="clear">Clear</button></div>
+<div class="small" id="msg" aria-live="polite"></div>
+</div>
+<div id="out"></div>
+</div>
+<script>
+"use strict";
+document.getElementById("nojs").remove();document.getElementById("app").hidden=false;
+/* Opened from its web address: keep a copy on this device so it also opens without internet (Add to Home Screen on iPhone
+   and iPad). Opened as a file from a backup it needs nothing. The page's security rule allows no connection to any server. */
+if(/^https?:$/.test(location.protocol)&&window.isSecureContext&&"serviceWorker"in navigator){navigator.serviceWorker.register("sw.js").then(()=>navigator.serviceWorker.ready).then(()=>{document.getElementById("off").textContent="Saved on this device for use without internet."}).catch(()=>{})}
+const TE=new TextEncoder(),TD=new TextDecoder();let ZIP=null,TEXT="";
+const $=id=>document.getElementById(id),msg=t=>{$("msg").textContent=t};
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const un64=s=>Uint8Array.from(atob(String(s||"")),c=>c.charCodeAt(0));
+async function hex(d){const h=await crypto.subtle.digest("SHA-256",typeof d==="string"?TE.encode(d):d);return[...new Uint8Array(h)].map(x=>x.toString(16).padStart(2,"0")).join("")}
+
+/* ----- the ZIP: stored or deflated entries, read through the central directory ----- */
+async function readZip(buf){
+  const u=new Uint8Array(buf),dv=new DataView(buf);let e=-1;
+  for(let i=u.length-22;i>=Math.max(0,u.length-65558);i--){if(dv.getUint32(i,true)===0x06054b50){e=i;break}}
+  if(e<0)throw new Error("This doesn't look like a ZIP file.");
+  const n=dv.getUint16(e+10,true);let p=dv.getUint32(e+16,true);const files={};
+  for(let k=0;k<n;k++){if(dv.getUint32(p,true)!==0x02014b50)throw new Error("The ZIP's index is damaged.");
+    const method=dv.getUint16(p+10,true),csize=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),lo=dv.getUint32(p+42,true);
+    const name=TD.decode(u.subarray(p+46,p+46+nl));p+=46+nl+xl+cl;
+    if(name.endsWith("/"))continue;const start=lo+30+dv.getUint16(lo+26,true)+dv.getUint16(lo+28,true),raw=u.subarray(start,start+csize);
+    files[name]={method,raw}}
+  return files}
+async function inflate(f){if(f.method===0)return f.raw;if(f.method!==8||typeof DecompressionStream==="undefined")throw new Error("unsupported compression");
+  const s=new Blob([f.raw]).stream().pipeThrough(new DecompressionStream("deflate-raw"));return new Uint8Array(await new Response(s).arrayBuffer())}
+async function collection(files,col){const o={},pre="data/"+col+"/";for(const name of Object.keys(files)){if(!name.startsWith(pre)||!name.endsWith(".json"))continue;
+  const id=name.slice(pre.length,-5);if(id.includes("/"))continue;try{o[id]=JSON.parse(TD.decode(await inflate(files[name])))}catch(e){o[id]={__unreadable:true}}}return o}
+
+/* ----- the key: unwrap with the passphrase or the recovery code (see FORMAT.txt) ----- */
+const CB="0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+function unB32(s){s=String(s).toUpperCase().replace(/[^0-9A-Z]/g,"").replace(/O/g,"0").replace(/[IL]/g,"1");if(s.length!==32)throw{code:"bad_code"};
+  let bits=0,val=0;const out=[];for(const ch of s){const i=CB.indexOf(ch);if(i<0)throw{code:"bad_code"};val=((val<<5)|i)&0xffff;bits+=5;if(bits>=8){out.push((val>>>(bits-8))&255);bits-=8}}return new Uint8Array(out)}
+const pubOf=j=>({crv:"P-256",kty:"EC",x:String(j&&j.x||""),y:String(j&&j.y||"")});
+const impPub=j=>crypto.subtle.importKey("jwk",Object.assign({ext:true},pubOf(j)),{name:"ECDH",namedCurve:"P-256"},false,[]);
+async function passKey(pass,salt,iter){const b=await crypto.subtle.importKey("raw",TE.encode(String(pass).normalize("NFKC")),"PBKDF2",false,["deriveKey"]);return crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:iter,hash:"SHA-256"},b,{name:"AES-GCM",length:256},false,["decrypt"])}
+async function hkdf(bytes,salt,info){const b=await crypto.subtle.importKey("raw",bytes,"HKDF",false,["deriveKey"]);return crypto.subtle.deriveKey({name:"HKDF",hash:"SHA-256",salt,info:TE.encode(info)},b,{name:"AES-GCM",length:256},false,["decrypt"])}
+const open=(key,box,aad)=>crypto.subtle.decrypt({name:"AES-GCM",iv:un64(box.iv),additionalData:TE.encode(aad)},key,un64(box.ct));
+async function unwrap(k,how,secret){let pk8;
+  if(how==="pass")pk8=await open(await passKey(secret,un64(k.pass.salt),Number(k.pass.iter)||600000),k.pass,"ea-jkey-v1|pass|"+k.kid);
+  else pk8=await open(await hkdf(unB32(secret),un64(k.rec.salt),"ea-recovery-v1"),k.rec,"ea-jkey-v1|rec|"+k.kid);
+  return crypto.subtle.importKey("pkcs8",pk8,{name:"ECDH",namedCurve:"P-256"},false,["deriveBits"])}
+/* ----- one record ----- */
+const aadOf=(r,id)=>["ea-jrec-v"+r.v,r.kid,id,r.kind,r.day,r.at,r.replaces||""].join("|");
+async function openRec(priv,r,id){const bits=new Uint8Array(await crypto.subtle.deriveBits({name:"ECDH",public:await impPub(r.epk)},priv,256));
+  return JSON.parse(TD.decode(await open(await hkdf(bits,un64(r.salt),"ea-jrec-v1"),r,aadOf(r,id))))}
+
+/* ----- show it ----- */
+const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"],WD=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+function fdate(d){const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(d||""));if(!m)return String(d||"");const t=new Date(Date.UTC(+m[1],+m[2]-1,+m[3]));return WD[t.getUTCDay()]+" "+(+m[3])+" "+MON[+m[2]-1]+" "+m[1]}
+const FIELDS=[["rem1","Remember"],["rem2","Remember"],["rem3","Remember"],["people","People"],["quote","Quote or funny moment"],["photos","Photo moments"],["word","One word"]];
+function heads(recs,kind,day){const rs=recs.filter(r=>(r.kind===kind||r.kind==="remove")&&(day==null||r.day===day)),rep=new Set(rs.map(r=>r.replaces).filter(Boolean));return rs.filter(r=>r.kind===kind&&!rep.has(r.id)).sort((a,b)=>String(b.at).localeCompare(String(a.at)))}
+function draftLabel(k){const m=/^j-([a-z0-9]+)-(\d{4}-\d{2}-\d{2})$/.exec(k||"");if(m){const f=FIELDS.find(x=>x[0]===m[1]);return fdate(m[2])+" · "+(f?f[1]:m[1])}
+  return k==="cap-new"?"Capture a moment":k==="note-new"?"A new note":/^(chg|ans)-/.test(k||"")?"A note or answer":String(k||"")}
+function notesText(p){const L=[];if(p.didText&&p.didText.length)L.push("Did: "+p.didText.join("; "));FIELDS.forEach(([k,l])=>{const v=(p.f||p)[k];if(v)L.push(l+": "+v)});return L}
+async function go(){
+  const pass=$("pass").value,code=$("code").value;$("out").innerHTML="";TEXT="";
+  if(!ZIP)return msg("Choose the backup ZIP first.");if(!pass.trim()&&!code.trim())return msg("Type your passphrase or your recovery code.");
+  msg("Opening… this takes a few seconds.");
+  try{
+    const keys=Object.values(await collection(ZIP,"jkeys")).filter(k=>k&&k.kid&&k.pub&&k.pass&&k.rec),recsO=await collection(ZIP,"jrec"),draftsO=await collection(ZIP,"drafts"),legacyJ=await collection(ZIP,"journal"),legacyS=await collection(ZIP,"stories");
+    let man={};try{man=JSON.parse(TD.decode(await inflate(ZIP["MANIFEST.json"])))}catch(e){}
+    if(!keys.length&&!Object.keys(legacyJ).length)return msg("This backup holds no private journal.");
+    const priv={},fps=[];
+    for(const k of keys){const fp=await hex(JSON.stringify(pubOf(k.pub)));fps.push(fp===k.kid?k.kid.slice(0,16):"DAMAGED "+k.kid.slice(0,16));if(fp!==k.kid)continue;
+      for(const [how,s] of [["pass",pass],["rec",code]]){if(!s.trim()||priv[k.kid])continue;try{priv[k.kid]=await unwrap(k,how,s)}catch(e){}}}
+    if(keys.length&&!Object.keys(priv).length)return msg("That passphrase or recovery code didn't open this backup's journal. Nothing was changed.");
+    const recs=[];let damaged=0,locked=0;
+    for(const [id,r] of Object.entries(recsO)){if(r.__unreadable){damaged++;continue}const x=Object.assign({id},r);if(!priv[r.kid]){locked++;recs.push(x);continue}try{x.p=await openRec(priv[r.kid],r,id)}catch(e){x.bad=true;damaged++}recs.push(x)}
+    const drafts=[];for(const [id,d] of Object.entries(draftsO)){if(!d||!d.enc){if(d&&typeof d.v==="string")drafts.push({k:d.k,v:d.v,at:d.at});continue}if(!priv[d.kid]){locked++;continue}try{const p=await openRec(priv[d.kid],d,id);drafts.push({k:p.k,v:p.v,at:d.at})}catch(e){damaged++}}
+    const days=[...new Set(recs.filter(r=>r.kind==="entry"||r.kind==="capture").map(r=>r.day).concat(Object.keys(legacyJ)))].sort();
+    let h="",T=["EUROPE ADVENTURE · PRIVATE JOURNAL","From the backup made "+(man.taken||"?")+(man.backup?" ("+man.backup+")":""),"Key fingerprint: "+fps.join(", "),""];
+    h+='<div class="card small">Backup made '+esc(man.taken||"?")+(man.app?" by "+esc(man.app):"")+'. Key fingerprint '+esc(fps.join(", "))+". "+recs.length+" encrypted records"+(damaged?', <span class="bad">'+damaged+" damaged (kept unchanged in the backup)</span>":"")+(locked?", "+locked+" under another key":"")+'.</div><div class="row"><button id="save">Save all as a text file</button></div>';
+    h+="<h2>Days</h2>";
+    for(const d of days){const ents=heads(recs,"entry",d),caps=heads(recs,"capture",d).sort((a,b)=>String(a.at).localeCompare(String(b.at))),leg=legacyJ[d];
+      const hd=ents[0],p=hd&&hd.p,place=(p&&p.place)||(leg&&leg.place)||"";
+      h+='<div class="card day"><h3>'+esc(fdate(d))+(place?" · "+esc(place):"")+"</h3>";T.push(fdate(d)+(place?" · "+place:""));
+      const notes=p?notesText(p):(!hd&&leg?notesText(leg):[]);if(hd&&hd.bad)notes.push("(this day's notes are damaged)");
+      notes.forEach(x=>{h+="<div>"+esc(x)+"</div>"});T.push(...notes.map(x=>"  "+x));
+      ents.slice(1).forEach(r=>{if(r.p){const L=notesText(r.p);h+='<div class="mom small">Another version, saved '+esc(r.at)+(r.dev?" on "+esc(r.dev):"")+":<br>"+L.map(esc).join("<br>")+"</div>";T.push("  Another version, saved "+r.at+":",...L.map(x=>"    "+x))}});
+      caps.forEach(r=>{if(r.bad){h+='<div class="mom bad small">A moment saved at '+esc(String(r.at).slice(11,16))+" UTC is damaged.</div>";T.push("  (a damaged moment)");return}if(!r.p)return;
+        const t=(r.p.local||String(r.at).slice(11,16))+(r.p.photo?" · photo or video":"");h+='<div class="mom"><div class="small">'+esc(t)+"</div><pre>"+esc(r.p.text)+"</pre></div>";T.push("  Moment "+t+": "+r.p.text)});
+      h+="</div>";T.push("")}
+    const stories=heads(recs,"story").filter(r=>r.p).map(r=>r.p).concat(Object.values(legacyS));
+    if(stories.length){h+="<h2>Story drafts</h2>";T.push("STORY DRAFTS","");stories.forEach(s=>{h+='<div class="card"><div class="small">'+esc(fdate(s.from)+(s.to&&s.to!==s.from?" – "+fdate(s.to):""))+"</div><b>"+esc(s.title||"Untitled")+"</b><pre>"+esc(s.story||"")+"</pre></div>";T.push((s.title||"Untitled")+" ("+fdate(s.from)+")","",s.story||"","")})}
+    if(drafts.length){h+="<h2>Unsaved drafts</h2>";T.push("UNSAVED DRAFTS","");drafts.sort((a,b)=>String(a.at).localeCompare(String(b.at))).forEach(d=>{h+='<div class="card"><div class="small">'+esc(draftLabel(d.k))+" · typed "+esc(String(d.at).slice(0,16).replace("T"," "))+" UTC</div><pre>"+esc(d.v)+"</pre></div>";T.push(draftLabel(d.k)+" (typed "+d.at+"): "+d.v)})}
+    $("out").innerHTML=h;TEXT=T.join("\n");$("save").onclick=save;msg("Opened. "+days.length+" day"+(days.length===1?"":"s")+".");
+  }catch(e){msg("Couldn't read this backup: "+(e&&e.message||e)+". Nothing was changed.")}}
+function save(){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([TEXT],{type:"text/plain;charset=utf-8"}));a.download="My journal "+new Date().toISOString().slice(0,10)+".txt";document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}
+$("zip").addEventListener("change",async ev=>{ZIP=null;$("out").innerHTML="";TEXT="";const f=ev.target.files&&ev.target.files[0];if(!f)return;
+  try{ZIP=await readZip(await f.arrayBuffer());const n=Object.keys(ZIP).filter(x=>x.startsWith("data/jrec/")).length;$("zipinfo").textContent=f.name+" · "+n+" encrypted journal record"+(n===1?"":"s")}catch(e){$("zipinfo").textContent=String(e&&e.message||e)}});
+$("open").addEventListener("click",go);
+$("clear").addEventListener("click",()=>{$("pass").value="";$("code").value="";$("out").innerHTML="";TEXT="";msg("Cleared.")});
+</script>
+</main></body></html>

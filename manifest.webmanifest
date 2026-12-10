@@ -1,0 +1,1 @@
+{"name":"Read my journal","short_name":"My journal","description":"Reads an encrypted Europe Adventure journal backup on this device.","start_url":"./","scope":"./","display":"standalone","background_color":"#faf7f2","theme_color":"#9a5a1c","icons":[{"src":"icon.png","sizes":"512x512","type":"image/png","purpose":"any"}]}

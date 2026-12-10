@@ -1,0 +1,55 @@
+EUROPE ADVENTURE PRIVATE JOURNAL: STORAGE FORMAT (version 1)
+
+This describes how the private journal is stored, so that any programmer with standard tools can read it from a
+backup with the passphrase or the recovery code. Read-my-journal.html, next to this file, does exactly this.
+
+Only standard algorithms are used: ECDH on P-256, HKDF-SHA-256, AES-256-GCM, PBKDF2-SHA-256 (Web Crypto, RFC 5869,
+NIST SP 800-38D, RFC 8018). Text is UTF-8. Binary values are standard base64. Public keys are JWK (crv, kty, x, y).
+
+WHERE IT IS IN THE BACKUP
+  data/jkeys/<id>.json    the journal key: public key, and the private key wrapped twice
+  data/jrec/<id>.json     every journal record: day notes, moments, story drafts, removals
+  data/drafts/<id>.json   unsaved drafts; those with "enc": 1 are encrypted
+  The file name (without .json) is the record id, which is part of what each record authenticates.
+
+1. THE JOURNAL KEY (data/jkeys)
+  v      format version (1)
+  kid    the key's fingerprint: lowercase hex SHA-256 of the UTF-8 bytes of
+         {"crv":"P-256","kty":"EC","x":"<x>","y":"<y>"}  (exactly this key order, no spaces)
+  env    "test" or "live"
+  pub    the public key (JWK)
+  pass   {salt, iter, iv, ct}: the private key (PKCS#8) encrypted with AES-256-GCM
+         key = PBKDF2-SHA-256(passphrase in Unicode NFKC form, salt, iter iterations, 32 bytes)
+         nonce = iv, additional authenticated data = "ea-jkey-v1|pass|" + kid
+  rec    {salt, iv, ct}: the same private key encrypted with AES-256-GCM
+         key = HKDF-SHA-256(input = the 20 bytes of the recovery code, salt, info "ea-recovery-v1", 32 bytes)
+         nonce = iv, additional authenticated data = "ea-jkey-v1|rec|" + kid
+  The recovery code is shown as 8 groups of 4 characters: the 20 bytes in Crockford base32
+  (alphabet 0123456789ABCDEFGHJKMNPQRSTVWXYZ, most significant bit first, 32 characters).
+  When typing it, case, spaces and dashes don't matter; O reads as 0, and I and L as 1.
+  Check: the public key's SHA-256 must equal kid, and the unwrapped private key must belong to the public key.
+
+2. A RECORD (data/jrec, and encrypted drafts)
+  Readable fields: v, kid (the key it was encrypted to), kind, day (YYYY-MM-DD, empty for drafts), at (ISO time),
+  dev (iPhone, iPad, other), replaces (optional: the id of the record this one replaces), epk, salt, iv, ct.
+  To decrypt:
+    shared = ECDH(journal private key, epk), 32 bytes
+    key    = HKDF-SHA-256(input = shared, salt, info "ea-jrec-v1", 32 bytes)
+    text   = AES-256-GCM decrypt(key, nonce = iv, ciphertext with tag = ct,
+             additional authenticated data = "ea-jrec-v" + v + "|" + kid + "|" + id + "|" + kind + "|" + day + "|" + at + "|" + replaces)
+             (replaces is the empty string when absent)
+    payload = JSON of the decrypted text
+  A record whose id, kind, day, time, key or text was changed fails to decrypt: it is damaged, and is kept unchanged.
+
+3. KINDS AND PAYLOADS
+  entry    a day's notes: {f: {rem1, rem2, rem3, people, quote, photos, word}, did: [plan ids], didText: [titles], place}
+  capture  a moment: {text, photo (true for a photo or video moment), local (HH:MM where it happened), tz (time zone)}
+  story    a story draft: {from, to, scope, title, story, categories, photos: [{date, place, what}], by, model}
+  remove   {removed: true, what}: the record named in "replaces" was removed by the user; it stays in the data
+  draft    (in data/drafts, with "enc": 1) {k: the field it belongs to, v: the unsaved text}
+  Versions: a record that "replaces" another is its newer version. Show, per day and kind, every record that no other
+  record replaces (two devices saving at once leave two; both are real). Records that a "remove" replaces are hidden.
+  Order moments by "at".
+
+4. FROM BEFORE ENCRYPTION
+  Older backups may hold readable entries in data/journal, data/stories and drafts without "enc". They are plain JSON.
