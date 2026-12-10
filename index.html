@@ -1,23 +1,24 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-anutpYy6VDfa8WA3sBjrSUlfrOVI+dXn53TdeOoU2rc='; style-src 'unsafe-inline'; img-src 'self' data: blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-sC/4kW3P/CiZ+uhmLt7n+vM0rzWNUvYPjmtVDgVQkX4='; style-src 'unsafe-inline'; img-src 'self' data: blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Read my journal</title>
 <meta name="theme-color" content="#9a5a1c"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="My journal">
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.png">
 <style>
-:root{--bg:#faf7f2;--ink:#1f1b16;--muted:#6b6258;--line:#ddd3c6;--card:#fff;--accent:#9a5a1c;--bad:#b3261e}
-@media (prefers-color-scheme:dark){:root{--bg:#171512;--ink:#f1ece4;--muted:#b3a99c;--line:#3a342d;--card:#211e1a;--accent:#e0a160;--bad:#ff8a80}}
+:root{--bg:#faf7f2;--ink:#1f1b16;--muted:#6b6258;--line:#ddd3c6;--card:#fff;--accent:#9a5a1c;--bad:#b3261e;--ok:#2e7d32}
+@media (prefers-color-scheme:dark){:root{--bg:#171512;--ink:#f1ece4;--muted:#b3a99c;--line:#3a342d;--card:#211e1a;--accent:#e0a160;--bad:#ff8a80;--ok:#81c784}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 main{max-width:720px;margin:0 auto;padding:20px 16px 48px}h1{font-size:1.35rem;margin:0 0 6px}h2{font-size:1.1rem;margin:28px 0 8px}
 p,li{color:var(--ink)}.small{font-size:.88rem;color:var(--muted)}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:10px 0}
 label{display:grid;gap:4px;margin:10px 0;font-weight:600}input[type=password],input[type=text]{font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);width:100%}
 button{font:inherit;font-weight:600;padding:10px 16px;border-radius:10px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}button.ghost{background:transparent;color:var(--accent)}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.day h3{margin:0 0 6px;font-size:1rem}.mom{border-left:3px solid var(--line);padding-left:8px;margin:6px 0}.bad{color:var(--bad)}
-pre{white-space:pre-wrap;font:inherit;margin:0}.noscript{border:2px solid var(--bad);border-radius:12px;padding:12px}
+pre{white-space:pre-wrap;font:inherit;margin:0}.offline{border:2px solid var(--ok);border-radius:12px;padding:10px 12px;margin:10px 0;font-weight:600}.noscript{border:2px solid var(--bad);border-radius:12px;padding:12px}
 </style></head><body><main>
 <h1>Read my private journal</h1>
-<p class="small">Europe Adventure · recovery tool <span id="ver">1.0.0</span> (reads journal format 1 and older readable backups). It reads a planner backup on this device only: nothing is sent anywhere, and it works without Claude or the planner. <span id="off"></span></p>
+<p class="small">Europe Adventure · recovery tool <span id="ver">1.0.1</span> (reads journal format 1 and older readable backups). It reads a planner backup on this device only: nothing is sent anywhere, and it works without Claude or the planner.</p>
+<div class="offline" id="off" hidden></div>
 <div class="noscript" id="nojs"><b>Only a preview.</b> The app showing this page is only previewing it, so the form to open your journal can't appear. Open this file in a web browser instead; on any computer, any browser opens it. How the journal is stored is described in FORMAT.txt next to this page.</div>
 <div id="app" hidden>
 <div class="card">
@@ -36,7 +37,9 @@ pre{white-space:pre-wrap;font:inherit;margin:0}.noscript{border:2px solid var(--
 document.getElementById("nojs").remove();document.getElementById("app").hidden=false;
 /* Opened from its web address: keep a copy on this device so it also opens without internet (Add to Home Screen on iPhone
    and iPad). Opened as a file from a backup it needs nothing. The page's security rule allows no connection to any server. */
-if(/^https?:$/.test(location.protocol)&&window.isSecureContext&&"serviceWorker"in navigator){navigator.serviceWorker.register("sw.js").then(()=>navigator.serviceWorker.ready).then(()=>{document.getElementById("off").textContent="Saved on this device for use without internet."}).catch(()=>{})}
+if(/^https?:$/.test(location.protocol)&&window.isSecureContext&&"serviceWorker"in navigator){navigator.serviceWorker.register("sw.js").then(()=>navigator.serviceWorker.ready).then(()=>{const o=document.getElementById("off"),home=navigator.standalone===true||matchMedia("(display-mode: standalone)").matches;
+  /* iPhone and iPad keep a Home Screen app's storage apart from Safari's: each saves its own copy, the first time it is opened online */
+  o.textContent=home?"✓ Saved on this device: this Home Screen app now opens without internet.":"✓ Saved on this device for use without internet in Safari. For the Home Screen: tap Share, then Add to Home Screen, then open it once from the Home Screen while online, and wait for this green line there.";o.hidden=false}).catch(()=>{})}
 const TE=new TextEncoder(),TD=new TextDecoder();let ZIP=null,TEXT="";
 const $=id=>document.getElementById(id),msg=t=>{$("msg").textContent=t};
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));

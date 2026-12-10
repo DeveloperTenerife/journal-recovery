@@ -22,8 +22,9 @@ without the planner and without any particular company's service.
 
 ## How to use it
 
-**iPhone or iPad:** open the link above in Safari. Tap Share, then **Add to Home Screen**: the tool is then kept on the
-device and opens without internet ("Saved on this device for use without internet" appears under the title). Open it,
+**iPhone or iPad:** open the link above in Safari. Tap Share, then **Add to Home Screen**. Open it once from the Home
+Screen **while online** and wait for the green line "Saved on this device": the Home Screen app keeps its own copy (iPhone
+and iPad keep its storage apart from Safari's), and from then on it opens without internet. Open it,
 tap **Choose the backup ZIP** and pick the backup in Files, type the passphrase or the recovery code, tap **Open my
 journal**. **Save all as a text file** keeps a readable copy on the device.
 
