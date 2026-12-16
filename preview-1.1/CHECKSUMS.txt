@@ -1,0 +1,4 @@
+Recovery tool 1.1.0 preview (folder preview-1.1/ only; the tool at the root is unchanged)
+606fdc05bb345e5e323b44b56abfa33ab39f0ea5b5ae2d662f98ed2f9296c6c9  preview-1.1/index.html
+eec7e05b031c7c9efe314f603a916e812ae6a6547a30dbff8493d6154b7ac4a5  preview-1.1/sw.js
+e56413c499c7816976e9023cbd5ca0f8302da782b9928989fabd838206dae694  preview-1.1/FORMAT.txt
