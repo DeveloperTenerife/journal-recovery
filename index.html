@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-sC/4kW3P/CiZ+uhmLt7n+vM0rzWNUvYPjmtVDgVQkX4='; style-src 'unsafe-inline'; img-src 'self' data: blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-5cGDQCwKkB+zrfDfNuXF8V3TORTeRYsJexcNIZlUfRM='; style-src 'unsafe-inline'; img-src 'self' data: blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Read my journal</title>
 <meta name="theme-color" content="#9a5a1c"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="My journal">
@@ -14,10 +14,10 @@ p,li{color:var(--ink)}.small{font-size:.88rem;color:var(--muted)}.card{backgroun
 label{display:grid;gap:4px;margin:10px 0;font-weight:600}input[type=password],input[type=text]{font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);width:100%}
 button{font:inherit;font-weight:600;padding:10px 16px;border-radius:10px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}button.ghost{background:transparent;color:var(--accent)}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.day h3{margin:0 0 6px;font-size:1rem}.mom{border-left:3px solid var(--line);padding-left:8px;margin:6px 0}.bad{color:var(--bad)}
-pre{white-space:pre-wrap;font:inherit;margin:0}.offline{border:2px solid var(--ok);border-radius:12px;padding:10px 12px;margin:10px 0;font-weight:600}.noscript{border:2px solid var(--bad);border-radius:12px;padding:12px}
+pre{white-space:pre-wrap;font:inherit;margin:0}.offline{border:2px solid var(--ok);border-radius:12px;padding:10px 12px;margin:10px 0;font-weight:600}.noscript{border:2px solid var(--bad);border-radius:12px;padding:12px}.person{display:grid;grid-template-columns:auto 1fr;gap:12px;align-items:start}.person img{width:96px;height:auto;border-radius:10px;border:1px solid var(--line)}.tag{font-size:.85rem;color:var(--muted);font-weight:600}
 </style></head><body><main>
 <h1>Read my private journal</h1>
-<p class="small">Europe Adventure · recovery tool <span id="ver">1.0.1</span> (reads journal format 1 and older readable backups). It reads a planner backup on this device only: nothing is sent anywhere, and it works without Claude or the planner.</p>
+<p class="small">Europe Adventure · recovery tool <span id="ver">1.1.0</span> (reads journal format 1, including people, portraits and reflections, and older readable backups). It reads a planner backup on this device only: nothing is sent anywhere, and it works without Claude or the planner.</p>
 <div class="offline" id="off" hidden></div>
 <div class="noscript" id="nojs"><b>Only a preview.</b> The app showing this page is only previewing it, so the form to open your journal can't appear. Open this file in a web browser instead; on any computer, any browser opens it. How the journal is stored is described in FORMAT.txt next to this page.</div>
 <div id="app" hidden>
@@ -88,6 +88,12 @@ const FIELDS=[["rem1","Remember"],["rem2","Remember"],["rem3","Remember"],["peop
 function heads(recs,kind,day){const rs=recs.filter(r=>(r.kind===kind||r.kind==="remove")&&(day==null||r.day===day)),rep=new Set(rs.map(r=>r.replaces).filter(Boolean));return rs.filter(r=>r.kind===kind&&!rep.has(r.id)).sort((a,b)=>String(b.at).localeCompare(String(a.at)))}
 function draftLabel(k){const m=/^j-([a-z0-9]+)-(\d{4}-\d{2}-\d{2})$/.exec(k||"");if(m){const f=FIELDS.find(x=>x[0]===m[1]);return fdate(m[2])+" · "+(f?f[1]:m[1])}
   return k==="cap-new"?"Capture a moment":k==="note-new"?"A new note":/^(chg|ans)-/.test(k||"")?"A note or answer":String(k||"")}
+/* journal format 1, as tool 1.1 reads it (FORMAT.txt section 3): every kind it shows; any other kind is counted and
+   reported, never silently skipped */
+const KNOWN=new Set(["entry","capture","story","remove","person","portrait","reflection"]);
+const TYPEW={learned:"Learned",discovery:"Discovery",place:"Place",later:"Explore later"};
+/* a portrait is shown only if it really is a JPEG in base64 of a sensible size (CSP allows data: images, nothing else) */
+function jpegUrl(b){b=String(b||"");if(b.length>300000||!/^[A-Za-z0-9+/]+={0,2}$/.test(b)||!b.startsWith("/9j/"))return"";return"data:image/jpeg;base64,"+b}
 function notesText(p){const L=[];if(p.didText&&p.didText.length)L.push("Did: "+p.didText.join("; "));FIELDS.forEach(([k,l])=>{const v=(p.f||p)[k];if(v)L.push(l+": "+v)});return L}
 async function go(){
   const pass=$("pass").value,code=$("code").value;$("out").innerHTML="";TEXT="";
@@ -104,9 +110,10 @@ async function go(){
     const recs=[];let damaged=0,locked=0;
     for(const [id,r] of Object.entries(recsO)){if(r.__unreadable){damaged++;continue}const x=Object.assign({id},r);if(!priv[r.kid]){locked++;recs.push(x);continue}try{x.p=await openRec(priv[r.kid],r,id)}catch(e){x.bad=true;damaged++}recs.push(x)}
     const drafts=[];for(const [id,d] of Object.entries(draftsO)){if(!d||!d.enc){if(d&&typeof d.v==="string")drafts.push({k:d.k,v:d.v,at:d.at});continue}if(!priv[d.kid]){locked++;continue}try{const p=await openRec(priv[d.kid],d,id);drafts.push({k:p.k,v:p.v,at:d.at})}catch(e){damaged++}}
-    const days=[...new Set(recs.filter(r=>r.kind==="entry"||r.kind==="capture").map(r=>r.day).concat(Object.keys(legacyJ)))].sort();
-    let h="",T=["EUROPE ADVENTURE · PRIVATE JOURNAL","From the backup made "+(man.taken||"?")+(man.backup?" ("+man.backup+")":""),"Key fingerprint: "+fps.join(", "),""];
-    h+='<div class="card small">Backup made '+esc(man.taken||"?")+(man.app?" by "+esc(man.app):"")+'. Key fingerprint '+esc(fps.join(", "))+". "+recs.length+" encrypted records"+(damaged?', <span class="bad">'+damaged+" damaged (kept unchanged in the backup)</span>":"")+(locked?", "+locked+" under another key":"")+'.</div><div class="row"><button id="save">Save all as a text file</button></div>';
+    const unknown=recs.filter(r=>!KNOWN.has(r.kind)).length;
+    const days=[...new Set(recs.filter(r=>r.kind==="entry"||r.kind==="capture"||r.kind==="reflection").map(r=>r.day).concat(Object.keys(legacyJ)))].sort();
+    let h="",T=["EUROPE ADVENTURE · PRIVATE JOURNAL","A readable copy, not a backup: it can't be restored into the planner and holds no pictures. Keep the backup ZIP.","From the backup made "+(man.taken||"?")+(man.backup?" ("+man.backup+")":""),"Key fingerprint: "+fps.join(", "),""];
+    h+='<div class="card small">Backup made '+esc(man.taken||"?")+(man.app?" by "+esc(man.app):"")+'. Key fingerprint '+esc(fps.join(", "))+". "+recs.length+" encrypted records"+(damaged?', <span class="bad">'+damaged+" damaged (kept unchanged in the backup)</span>":"")+(locked?", "+locked+" under another key":"")+(unknown?', <span class="bad">'+unknown+" of a kind this tool version doesn't know (kept unchanged in the backup; a newer tool reads them)</span>":"")+'.</div><div class="row"><button id="save">Save all as a text file</button><div class="small">The text file is a readable copy, not a backup: it can\'t be restored into the planner and it holds no pictures. Keep the backup ZIP as well.</div></div>';
     h+="<h2>Days</h2>";
     for(const d of days){const ents=heads(recs,"entry",d),caps=heads(recs,"capture",d).sort((a,b)=>String(a.at).localeCompare(String(b.at))),leg=legacyJ[d];
       const hd=ents[0],p=hd&&hd.p,place=(p&&p.place)||(leg&&leg.place)||"";
@@ -115,8 +122,21 @@ async function go(){
       notes.forEach(x=>{h+="<div>"+esc(x)+"</div>"});T.push(...notes.map(x=>"  "+x));
       ents.slice(1).forEach(r=>{if(r.p){const L=notesText(r.p);h+='<div class="mom small">Another version, saved '+esc(r.at)+(r.dev?" on "+esc(r.dev):"")+":<br>"+L.map(esc).join("<br>")+"</div>";T.push("  Another version, saved "+r.at+":",...L.map(x=>"    "+x))}});
       caps.forEach(r=>{if(r.bad){h+='<div class="mom bad small">A moment saved at '+esc(String(r.at).slice(11,16))+" UTC is damaged.</div>";T.push("  (a damaged moment)");return}if(!r.p)return;
-        const t=(r.p.local||String(r.at).slice(11,16))+(r.p.photo?" · photo or video":"");h+='<div class="mom"><div class="small">'+esc(t)+"</div><pre>"+esc(r.p.text)+"</pre></div>";T.push("  Moment "+t+": "+r.p.text)});
+        const t=(r.p.local||String(r.at).slice(11,16))+(r.p.type&&TYPEW[r.p.type]?" · "+TYPEW[r.p.type]:"")+(r.p.photo?" · photo or video":"");h+='<div class="mom"><div class="small">'+esc(t)+"</div><pre>"+esc(r.p.text)+"</pre></div>";T.push("  Moment "+t+": "+r.p.text)});
+      heads(recs,"reflection",d).filter(r=>r.p).sort((a,b)=>String(a.at).localeCompare(String(b.at))).forEach(r=>{h+='<div class="mom"><div class="small">Reflection · '+esc(r.p.question||"")+"</div><pre>"+esc(r.p.answer||"")+"</pre></div>";T.push("  Reflection: "+(r.p.question||"")+" — "+(r.p.answer||""))});
       h+="</div>";T.push("")}
+    /* people: every version not replaced by another (two devices editing at once leave two, both real); removed ones hidden */
+    const ph=heads(recs,"person").filter(r=>r.p&&r.p.pid),pb=new Map();ph.forEach(r=>{(pb.get(r.p.pid)||pb.set(r.p.pid,[]).get(r.p.pid)).push(r)});
+    const pics=heads(recs,"portrait").filter(r=>r.p);
+    const rmP=new Set(recs.filter(r=>r.kind==="remove"&&r.replaces).map(r=>r.replaces));
+    const rmPid=new Set(recs.filter(r=>r.kind==="person"&&r.p&&rmP.has(r.id)).map(r=>r.p.pid));
+    if(pb.size){h+="<h2>People</h2>"+(pics.length?'<div class="small">To keep a portrait as a picture, press and hold it (iPhone, iPad) or right-click it (computer). The text file can\'t hold pictures; it lists them. The backup keeps every portrait, encrypted.</div>':"");T.push("PEOPLE","");
+      [...pb.values()].sort((a,b)=>String(a[0].p.name).localeCompare(String(b[0].p.name))).forEach(vs=>{const pid=vs[0].p.pid,mine=pics.filter(r=>r.p.person===pid);
+        vs.forEach((r,i)=>{const p=r.p,m=p.met||{},L=[p.name+(m.day||m.place?" (met "+[m.day?fdate(m.day):"",m.place||""].filter(Boolean).join(", ")+")":"")];
+          if(p.talked)L.push("Talked about: "+p.talked);if(p.contact)L.push("Contact: "+p.contact);if(p.again)L.push("Meet again: "+p.again);if(p.notes)L.push("Notes: "+p.notes);
+          const img=i===0?mine.map(x=>jpegUrl(x.p.jpeg)).filter(Boolean):[];
+          h+='<div class="card person">'+(img.length?img.map(u=>'<img alt="Portrait of '+esc(p.name)+'" src="'+u+'">').join(""):"<span></span>")+"<div>"+(vs.length>1?'<div class="tag">'+(i===0?"Two versions were saved on two devices; both are kept":"The other version")+"</div>":"")+(i===0&&rmPid.has(pid)?'<div class="tag">Removed on one device and changed on another: this version is kept</div>':"")+L.map((x,k)=>k?'<div class="small">'+esc(x)+"</div>":"<b>"+esc(x)+"</b>").join("")+(i===0&&mine.length>1?'<div class="small">Two portraits were chosen on two devices; both are kept.</div>':"")+"</div></div>";
+          if(i===0&&rmPid.has(pid))T.push("(removed on one device and changed on another; this version is kept)");if(vs.length>1)T.push(i===0?"(two versions were saved on two devices; both are kept)":"(the other version)");T.push(...L.map((x,k)=>(k?"  ":"")+x));if(i===0&&mine.length)T.push("  ["+mine.length+" portrait"+(mine.length>1?"s":"")+", kept in the backup]");T.push("")})})}
     const stories=heads(recs,"story").filter(r=>r.p).map(r=>r.p).concat(Object.values(legacyS));
     if(stories.length){h+="<h2>Story drafts</h2>";T.push("STORY DRAFTS","");stories.forEach(s=>{h+='<div class="card"><div class="small">'+esc(fdate(s.from)+(s.to&&s.to!==s.from?" – "+fdate(s.to):""))+"</div><b>"+esc(s.title||"Untitled")+"</b><pre>"+esc(s.story||"")+"</pre></div>";T.push((s.title||"Untitled")+" ("+fdate(s.from)+")","",s.story||"","")})}
     if(drafts.length){h+="<h2>Unsaved drafts</h2>";T.push("UNSAVED DRAFTS","");drafts.sort((a,b)=>String(a.at).localeCompare(String(b.at))).forEach(d=>{h+='<div class="card"><div class="small">'+esc(draftLabel(d.k))+" · typed "+esc(String(d.at).slice(0,16).replace("T"," "))+" UTC</div><pre>"+esc(d.v)+"</pre></div>";T.push(draftLabel(d.k)+" (typed "+d.at+"): "+d.v)})}

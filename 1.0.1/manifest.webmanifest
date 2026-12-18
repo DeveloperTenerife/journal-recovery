@@ -1,0 +1,1 @@
+{"name": "Read my journal (1.0.1)", "short_name": "Journal 1.0.1", "description": "Reads an encrypted Europe Adventure journal backup on this device.", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#faf7f2", "theme_color": "#9a5a1c", "icons": [{"src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}]}
